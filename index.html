@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>轻量拍照 AR App — 开发者模式</title>
+<style>
+:root{--bg:#0f1115;--card:#071226;--accent:#4fd1c5;--text:#e6eef6}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:system-ui,Segoe UI,Helvetica,Arial}
+body{background:linear-gradient(180deg,#071023 0%, #071a2a 100%);color:var(--text);display:flex;align-items:center;justify-content:center;padding:20px}
+.app{width:100%;max-width:980px;background:rgba(255,255,255,0.03);border-radius:14px;padding:18px;box-shadow:0 6px 30px rgba(2,6,23,0.6);position:relative}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+h1{font-size:18px;margin:0}.stage{display:grid;grid-template-columns:1fr 360px;gap:12px}.panel{background:var(--card);padding:12px;border-radius:10px}video{width:100%;height:100%;object-fit:cover;border-radius:8px;background:#000}.controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.btn{background:transparent;border:1px solid rgba(255,255,255,0.08);color:var(--text);padding:8px 10px;border-radius:8px;cursor:pointer}.btn.primary{background:var(--accent);color:#03201d;border:none}select,input[type=range]{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--text);padding:6px;border-radius:8px}.preview{display:flex;flex-direction:column;gap:8px}.thumb{width:100%;height:230px;object-fit:contain;border-radius:8px;background:#081218}.meta{font-size:13px;color:#bcd}.small{font-size:13px;color:#9fb}footer{margin-top:12px;text-align:right;color:#94a}.diag{font-size:13px;color:#9fb;margin-top:8px}.overlay{position:fixed;inset:0;background:rgba(2,6,23,0.75);display:none;align-items:center;justify-content:center;padding:20px;z-index:999}.overlay.show{display:flex}.card{background:#071226;border-radius:12px;padding:16px;max-width:720px;width:100%;box-shadow:0 8px 40px rgba(0,0,0,0.6)}.muted{color:#9fb}.tests{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}pre{white-space:pre-wrap;background:rgba(255,255,255,0.02);padding:8px;border-radius:8px}@media (max-width:900px){.stage{grid-template-columns:1fr;}.preview{order:2}}
+#devBtn{position:absolute;top:12px;right:12px;background:var(--accent);color:#03201d;border:none;padding:6px 12px;border-radius:6px;cursor:pointer;z-index:1000}
+#devPanel{position:absolute;top:50px;right:12px;background:var(--card);padding:12px;border-radius:10px;display:none;flex-direction:column;gap:6px;max-width:280px;z-index:1000}
+</style>
+</head>
+<body>
+<div class="app" role="main">
+  <header>
+    <h1>轻量拍照 App — AR 模型</h1>
+  </header>
+  <button id="devBtn">开发者模式</button>
+  <div id="devPanel">
+    <label>密码：<input type="password" id="devPassword"></label>
+    <button id="enterDev" class="btn primary">进入开发者模式</button>
+    <hr>
+    <label>模型名称：<input type="text" id="modelName"></label>
+    <label>兑换码（4位数字）：<input type="text" id="modelCode" maxlength="4"></label>
+    <button id="addModel" class="btn primary">添加模型</button>
+    <div id="modelList"></div>
+  </div>
+  <div class="stage">
+    <div class="panel">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="controls">
+        <button id="startBtn" class="btn primary">开始摄像头</button>
+        <button id="captureBtn" class="btn primary">拍照</button>
+      </div>
+      <canvas id="canvas" style="display:none"></canvas>
+    </div>
+    <aside class="panel preview">
+      <div class="small">照片预览</div>
+      <img id="thumb" class="thumb" alt="预览空">
+      <div style="margin-top:8px">
+        <label>输入兑换码解锁模型：<input type="text" id="userCode" maxlength="4"><button id="unlockBtn" class="btn primary">解锁</button></label>
+        <div id="unlockedModels"></div>
+      </div>
+    </aside>
+  </div>
+  <footer>提示：请在 HTTPS 或 localhost 下运行</footer>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.157.0/build/three.min.js"></script>
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const thumb = document.getElementById('thumb');
+let currentStream=null;
+const startBtn=document.getElementById('startBtn');
+const captureBtn=document.getElementById('captureBtn');
+const devBtn=document.getElementById('devBtn');
+const devPanel=document.getElementById('devPanel');
+const enterDev=document.getElementById('enterDev');
+const devPassword=document.getElementById('devPassword');
+const addModel=document.getElementById('addModel');
+const modelName=document.getElementById('modelName');
+const modelCode=document.getElementById('modelCode');
+const modelList=document.getElementById('modelList');
+const userCode=document.getElementById('userCode');
+const unlockBtn=document.getElementById('unlockBtn');
+const unlockedModels=document.getElementById('unlockedModels');
+
+let models=[]; // {name, code}
+let userModels=[];
+
+startBtn.addEventListener('click',async()=>{
+ if(!navigator.mediaDevices) return alert('浏览器不支持摄像头');
+ currentStream=await navigator.mediaDevices.getUserMedia({video:true});
+ video.srcObject=currentStream;
+});
+
+captureBtn.addEventListener('click',()=>{
+ canvas.width=video.videoWidth;
+ canvas.height=video.videoHeight;
+ const ctx=canvas.getContext('2d');
+ ctx.drawImage(video,0,0,canvas.width,canvas.height);
+ const dataUrl=canvas.toDataURL('image/jpeg',0.9);
+ thumb.src=dataUrl;
+ saveImageToAlbum(dataUrl);
+});
+
+function saveImageToAlbum(dataUrl){
+ const a=document.createElement('a');
+ a.href=dataUrl;
+ a.download='photo_'+Date.now()+'.jpg';
+ a.click();
+}
+
+// 开发者模式
+devBtn.addEventListener('click',()=>{devPanel.style.display='flex';});
+enterDev.addEventListener('click',()=>{
+ if(devPassword.value==='125797'){
+   alert('进入开发者模式');
+   modelList.innerHTML='';
+   models.forEach(m=>{let d=document.createElement('div');d.textContent=`${m.name} (${m.code})`;modelList.appendChild(d);});
+ } else alert('密码错误');
+});
+addModel.addEventListener('click',()=>{
+ if(!modelName.value||!modelCode.value) return alert('请输入名称和4位兑换码');
+ models.push({name:modelName.value,code:modelCode.value});
+ let d=document.createElement('div'); d.textContent=`${modelName.value} (${modelCode.value})`; modelList.appendChild(d);
+ modelName.value=''; modelCode.value='';
+});
+unlockBtn.addEventListener('click',()=>{
+ const code=userCode.value.trim();
+ const m=models.find(x=>x.code===code);
+ if(m){
+   if(!userModels.includes(m)) userModels.push(m);
+   renderUnlocked();
+   userCode.value='';
+ } else alert('兑换码错误');
+});
+function renderUnlocked(){
+ unlockedModels.innerHTML='已解锁模型：'+userModels.map(m=>m.name).join(', ');
+}
+</script>
+</body>
+</html>
